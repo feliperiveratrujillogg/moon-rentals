@@ -416,8 +416,9 @@ function renderStats(){
 
 /* ---- Robinhood-style revenue chart ----
    Earned = price of every Won lead, counted on its event date once that day arrives.
-   + Booked = the same line carried forward through Won events still to come. */
-var chartMode="earned",chartRange="ALL",chartScrub=false;
+   Closed (default) = the same line carried forward through Won events still to come,
+   so it totals every closed job, the way the closed clients sheet does. */
+var chartMode="booked",chartRange="ALL",chartScrub=false;
 var RANGES=[["1W",7],["1M",30],["3M",90],["1Y",365],["ALL",null]];
 var RLABEL={"1W":"past week","1M":"past month","3M":"past 3 months","1Y":"past year","ALL":"all time"};
 function leadPrice(l){var v=Number(l.budgetValue)||0;if(v)return v;var s=String(l.budgetLabel||"").trim();return /^\$?[\d,]+(\.\d+)?$/.test(s)?Number(s.replace(/[$,]/g,"")):0;}
@@ -444,7 +445,7 @@ function renderChart(){
   var startV=stepVal(pts,t0),endV=booked?total:earned;
 
   var head=el("div","cc-head"),left=el("div");
-  left.appendChild(el("div","cc-k",booked?"Revenue, earned + booked":"Revenue earned"));
+  left.appendChild(el("div","cc-k",chartMode==="booked"?"Closed revenue":"Earned so far"));
   var big=el("div","cc-big"),chg=el("div","cc-chg");left.appendChild(big);left.appendChild(chg);head.appendChild(left);
   function hero(v,label){var d=v-startV,up=d>=0;big.textContent=usd.format(v);chg.className="cc-chg "+(up?"cc-up":"cc-down");
     chg.textContent=(up?"▲ ":"▼ ")+usd.format(Math.abs(d))+(startV?" ("+Math.round(Math.abs(d)/startV*100)+"%)":"");
@@ -452,7 +453,7 @@ function renderChart(){
   function reset(){hero(endV,booked?"through "+shortDate(last.t):RLABEL[chartRange]);}
   reset();
   var modes=el("div","cc-modes");
-  [["earned","Earned"],["booked","+ Booked"]].forEach(function(m){var b=el("button",null,m[1]);b.type="button";b.setAttribute("aria-pressed",chartMode===m[0]?"true":"false");
+  [["booked","Closed"],["earned","Earned"]].forEach(function(m){var b=el("button",null,m[1]);b.type="button";b.setAttribute("aria-pressed",chartMode===m[0]?"true":"false");
     b.onclick=function(){chartMode=m[0];renderChart();};modes.appendChild(b);});
   head.appendChild(modes);card.appendChild(head);
 
@@ -479,7 +480,7 @@ function renderChart(){
   function show(e){var r=svg.getBoundingClientRect();if(!r.width)return;chartScrub=true;
     var x=Math.max(0,Math.min(w-6,(e.clientX-r.left)/r.width*w)),t=t0+x/(w-6)*(tEnd-t0),v=stepVal(pts,t);
     vl.setAttribute("x1",x);vl.setAttribute("x2",x);vl.setAttribute("opacity",.5);dot.setAttribute("cx",x);dot.setAttribute("cy",Y(v));dot.setAttribute("opacity",1);
-    lbl.textContent=shortDate(t)+(t>now?" · booked":"");lbl.style.opacity=1;lbl.style.left=Math.max(46,Math.min(r.width-46,x/w*r.width))+"px";
+    lbl.textContent=shortDate(t)+(t>now?" · coming up":"");lbl.style.opacity=1;lbl.style.left=Math.max(46,Math.min(r.width-46,x/w*r.width))+"px";
     hero(v,"by "+shortDate(t));}
   function hide(){chartScrub=false;vl.setAttribute("opacity",0);dot.setAttribute("opacity",0);lbl.style.opacity=0;reset();}
   svg.addEventListener("pointermove",show);svg.addEventListener("pointerdown",show);
@@ -491,7 +492,8 @@ function renderChart(){
   card.appendChild(rg);
   var noPrice=leads.filter(function(l){return l.status==="Won"&&!leadPrice(l);}).length,bits=[];
   if(!pts.length)bits.push("Mark a lead Won and give it a price to start the line.");
-  else if(ahead>0&&!booked)bits.push(usd.format(ahead)+" more is booked for events through "+shortDate(last.t)+".");
+  else if(booked)bits.push(usd.format(earned)+" from events already done, "+usd.format(ahead)+" still to come (dotted).");
+  else if(ahead>0)bits.push(usd.format(ahead)+" more is closed for events through "+shortDate(last.t)+".");
   if(noPrice)bits.push(noPrice+" won "+(noPrice===1?"lead has":"leads have")+" no price yet.");
   if(bits.length)card.appendChild(el("div","cc-foot",bits.join(" ")));
 }
