@@ -79,6 +79,31 @@ document.querySelectorAll('[data-prefill-decor]').forEach(b => {
 const dateInput = document.getElementById('date');
 dateInput.min = new Date().toISOString().split('T')[0];
 
+// Copy the request into the lead tracker (/tracker). Never blocks or breaks the form.
+function sendToTracker(data) {
+  try {
+    const val = k => String(data.get(k) || '').trim();
+    const items = [], lines = [];
+    const known = ['Name', 'Email', 'Event Date', 'Event Location'];
+    for (const [k, v] of data.entries()) {
+      if (k.startsWith('_') || known.includes(k) || typeof v !== 'string' || !v.trim()) continue;
+      if (k.endsWith('(qty)')) items.push(v + ' × ' + k.replace(' (qty)', ''));
+      else lines.push(k + ': ' + v.trim());
+    }
+    if (val('Decoration Services')) items.push('Decoration');
+    const q = new URLSearchParams(location.search);
+    fetch('/api/intake', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({
+        name: val('Name'), email: val('Email'), eventDate: val('Event Date'), location: val('Event Location'),
+        service: items.join(', '), scope: lines.join('\n'), page: location.href,
+        utm_source: q.get('utm_source') || '', fbclid: q.get('fbclid') || '', gclid: q.get('gclid') || '',
+        _gotcha: val('_gotcha')
+      })
+    }).catch(() => {});
+  } catch (_) {}
+}
+
 // Form submit (AJAX to Formspree so the user stays on the page)
 const form = document.getElementById('inquiryForm');
 const msg = document.getElementById('formMsg');
@@ -125,6 +150,7 @@ form.addEventListener('submit', async (e) => {
       body: data
     });
     if (!res.ok) throw new Error('Request failed');
+    sendToTracker(data);
     form.reset();
     form.querySelectorAll('.qty').forEach(q => { q.disabled = true; });
     msg.className = 'form-msg ok';

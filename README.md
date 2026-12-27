@@ -16,3 +16,7 @@ Swap each `<div class="placeholder ...">` block for an `<img>` (hero, 5 inventor
 - `logo.png` — transparent background (use on white/light)
 - `logo-white.png` — all-white version (dark backgrounds)
 - `icon.png`, `icon-180.png`, `icon-32.png` — moon/tent icon only (favicon)
+
+## Lead tracker
+Password-protected at `/tracker` (leads + marketing), backed by Upstash Redis via `api/*.js`. The inquiry form also posts to `/api/intake`, so requests land there instantly.
+Vercel env vars: `TRACKER_PASSWORD`, plus `KV_REST_API_URL` and `KV_REST_API_TOKEN` (added by the Upstash store). Optional: `AUTH_SECRET`, `SERVICE_KEY` (for an ad-spend sync). Never commit the password; this repo is public.
