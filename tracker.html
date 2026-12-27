@@ -159,6 +159,25 @@ a.phone{font-family:'Space Mono',monospace;font-weight:700;font-size:14px;color:
 .chrow .k{font-size:12px;color:var(--muted);} .chrow .v{font-family:'Space Mono',monospace;font-weight:700;font-size:14px;}
 .note{font-size:11px;color:var(--faint);margin-top:4px;}
 
+/* Revenue chart */
+.chartcard{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px 16px 12px;margin-top:16px;}
+.cc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.cc-k{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);}
+.cc-big{font-size:34px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1;margin-top:3px;}
+.cc-chg{font-size:13px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;}
+.cc-chg .rng{color:var(--muted);font-weight:500;}
+.cc-up{color:var(--won);} .cc-down{color:#e5484d;}
+.cc-modes{display:flex;gap:4px;flex:none;}
+.cc-modes button,.cc-ranges button{font-family:inherit;font-weight:700;font-size:12px;padding:8px 11px;border-radius:7px;border:1px solid transparent;background:none;color:var(--muted);cursor:pointer;}
+.cc-modes button{border-color:var(--border);}
+.cc-modes button[aria-pressed="true"],.cc-ranges button[aria-pressed="true"]{background:var(--won-bg);border-color:var(--won);color:var(--won);}
+.cc-svgwrap{position:relative;margin-top:10px;touch-action:pan-y;cursor:crosshair;}
+.cc-svgwrap svg{display:block;width:100%;height:170px;}
+.cc-lbl{position:absolute;top:-4px;transform:translateX(-50%);font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap;pointer-events:none;opacity:0;}
+.cc-ranges{display:flex;justify-content:space-between;gap:5px;margin-top:10px;}
+.cc-ranges button{flex:1;max-width:90px;}
+.cc-foot{font-size:12px;color:var(--muted);margin-top:10px;}
+
 /* Modal */
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:none;align-items:flex-end;justify-content:center;}
 .ov.open{display:flex;}
@@ -233,6 +252,7 @@ a.phone{font-family:'Space Mono',monospace;font-weight:700;font-size:14px;color:
 
 <main>
   <div id="leadsView">
+    <div class="chartcard" id="chartCard" hidden></div>
     <div class="stats" id="statsRow" hidden></div>
     <div class="pipeline" id="pipeline" hidden></div>
     <div class="search" id="searchWrap" hidden>
@@ -350,7 +370,7 @@ function digits(s){return String(s||"").replace(/[^\d+]/g,"");}
 window.switchTab=function(t){tab=t;
   document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("active",b.dataset.tab===t);});
   $("leadsView").hidden=t!=="leads"; $("mktView").hidden=t!=="mkt";
-  if(t==="mkt")renderMkt();
+  if(t==="mkt")renderMkt();else renderChart();
 };
 
 /* ---- writes ---- */
@@ -393,6 +413,89 @@ function renderStats(){
   .forEach(function(d){var t=el("div","stat"+(d[3]?" gold":""));t.appendChild(el("div","k",d[0]));t.appendChild(el("div","v",String(d[1])));if(d[2])t.appendChild(el("div","s",d[2]));row.appendChild(t);});
   $("leadsCount").textContent=s.total;
 }
+
+/* ---- Robinhood-style revenue chart ----
+   Earned = price of every Won lead, counted on its event date once that day arrives.
+   + Booked = the same line carried forward through Won events still to come. */
+var chartMode="earned",chartRange="ALL",chartScrub=false;
+var RANGES=[["1W",7],["1M",30],["3M",90],["1Y",365],["ALL",null]];
+var RLABEL={"1W":"past week","1M":"past month","3M":"past 3 months","1Y":"past year","ALL":"all time"};
+function leadPrice(l){var v=Number(l.budgetValue)||0;if(v)return v;var s=String(l.budgetLabel||"").trim();return /^\$?[\d,]+(\.\d+)?$/.test(s)?Number(s.replace(/[$,]/g,"")):0;}
+function shortDate(t){return new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});}
+function revEvents(){
+  var evs=[],run=0;
+  leads.forEach(function(l){if(l.status!=="Won")return;var v=leadPrice(l);if(!v)return;
+    var t=l.timeline?new Date(l.timeline+"T00:00:00").getTime():NaN;if(isNaN(t))t=Number(l.statusAt)||Number(l.createdAt)||0;
+    if(t)evs.push({t:t,d:v});});
+  evs.sort(function(a,b){return a.t-b.t;});
+  return evs.map(function(e){run+=e.d;return {t:e.t,v:run};});
+}
+function stepVal(pts,t){var v=0;for(var i=0;i<pts.length&&pts[i].t<=t;i++)v=pts[i].v;return v;}
+function svgEl(n,a){var e=document.createElementNS("http://www.w3.org/2000/svg",n);for(var k in a)e.setAttribute(k,a[k]);return e;}
+function renderChart(){
+  var card=$("chartCard");if(!card||chartScrub)return;
+  if(!loaded||!leads.length){card.hidden=true;return;}
+  card.hidden=false;card.innerHTML="";
+  var DAY=864e5,now=Date.now(),pts=revEvents(),last=pts.length?pts[pts.length-1]:null;
+  var earned=stepVal(pts,now),total=last?last.v:0,ahead=total-earned;
+  var booked=chartMode==="booked"&&ahead>0,tEnd=booked?last.t+2*DAY:now;
+  var days=null;RANGES.forEach(function(r){if(r[0]===chartRange)days=r[1];});
+  var t0=days?now-days*DAY:Math.min(pts.length?pts[0].t-3*DAY:now-7*DAY,now-7*DAY);
+  var startV=stepVal(pts,t0),endV=booked?total:earned;
+
+  var head=el("div","cc-head"),left=el("div");
+  left.appendChild(el("div","cc-k",booked?"Revenue, earned + booked":"Revenue earned"));
+  var big=el("div","cc-big"),chg=el("div","cc-chg");left.appendChild(big);left.appendChild(chg);head.appendChild(left);
+  function hero(v,label){var d=v-startV,up=d>=0;big.textContent=usd.format(v);chg.className="cc-chg "+(up?"cc-up":"cc-down");
+    chg.textContent=(up?"▲ ":"▼ ")+usd.format(Math.abs(d))+(startV?" ("+Math.round(Math.abs(d)/startV*100)+"%)":"");
+    chg.appendChild(el("span","rng"," "+label));}
+  function reset(){hero(endV,booked?"through "+shortDate(last.t):RLABEL[chartRange]);}
+  reset();
+  var modes=el("div","cc-modes");
+  [["earned","Earned"],["booked","+ Booked"]].forEach(function(m){var b=el("button",null,m[1]);b.type="button";b.setAttribute("aria-pressed",chartMode===m[0]?"true":"false");
+    b.onclick=function(){chartMode=m[0];renderChart();};modes.appendChild(b);});
+  head.appendChild(modes);card.appendChild(head);
+
+  var wrap=el("div","cc-svgwrap");card.appendChild(wrap);
+  var w=Math.max(220,Math.round(wrap.clientWidth||520)),h=170,pT=22,pB=8;
+  var vMin=startV,vMax=Math.max(endV,startV+1);var pad=(vMax-vMin)*.06;vMin-=pad;vMax+=pad;
+  function X(t){return (t-t0)/(tEnd-t0)*(w-6);}
+  function Y(v){return pT+(1-(v-vMin)/(vMax-vMin))*(h-pT-pB);}
+  function path(a,b){var v=stepVal(pts,a),d="M"+X(a).toFixed(1)+" "+Y(v).toFixed(1);
+    pts.forEach(function(p){if(p.t>a&&p.t<=b)d+=" H"+X(p.t).toFixed(1)+" V"+Y(p.v).toFixed(1);});return d+" H"+X(b).toFixed(1);}
+  var svg=svgEl("svg",{viewBox:"0 0 "+w+" "+h,width:w,height:h,role:"img","aria-label":"Revenue over time, "+usd.format(endV)});
+  var defs=svgEl("defs",{}),lg=svgEl("linearGradient",{id:"ccgrad",x1:0,x2:0,y1:0,y2:1});
+  lg.appendChild(svgEl("stop",{offset:0,"stop-color":"var(--won)","stop-opacity":.22}));lg.appendChild(svgEl("stop",{offset:1,"stop-color":"var(--won)","stop-opacity":0}));
+  defs.appendChild(lg);svg.appendChild(defs);
+  svg.appendChild(svgEl("path",{d:path(t0,now)+" V"+h+" H0 Z",fill:"url(#ccgrad)"}));
+  svg.appendChild(svgEl("line",{x1:0,x2:w,y1:Y(startV),y2:Y(startV),stroke:"var(--faint)","stroke-dasharray":"2 5",opacity:.5}));
+  var ln={fill:"none",stroke:"var(--won)","stroke-width":2.25,"stroke-linejoin":"round","stroke-linecap":"round"};
+  if(booked){var f=svgEl("path",ln);f.setAttribute("d",path(now,tEnd));f.setAttribute("stroke-dasharray","3 6");f.setAttribute("opacity",".75");svg.appendChild(f);}
+  var solid=svgEl("path",ln);solid.setAttribute("d",path(t0,now));svg.appendChild(solid);
+  svg.appendChild(svgEl("circle",{cx:X(now),cy:Y(earned),r:4,fill:"var(--won)"}));
+  var vl=svgEl("line",{y1:pT-6,y2:h,stroke:"var(--muted)",opacity:0}),dot=svgEl("circle",{r:5,fill:"var(--won)",stroke:"var(--card)","stroke-width":2.5,opacity:0});
+  svg.appendChild(vl);svg.appendChild(dot);wrap.appendChild(svg);
+  var lbl=el("div","cc-lbl");wrap.appendChild(lbl);
+  function show(e){var r=svg.getBoundingClientRect();if(!r.width)return;chartScrub=true;
+    var x=Math.max(0,Math.min(w-6,(e.clientX-r.left)/r.width*w)),t=t0+x/(w-6)*(tEnd-t0),v=stepVal(pts,t);
+    vl.setAttribute("x1",x);vl.setAttribute("x2",x);vl.setAttribute("opacity",.5);dot.setAttribute("cx",x);dot.setAttribute("cy",Y(v));dot.setAttribute("opacity",1);
+    lbl.textContent=shortDate(t)+(t>now?" · booked":"");lbl.style.opacity=1;lbl.style.left=Math.max(46,Math.min(r.width-46,x/w*r.width))+"px";
+    hero(v,"by "+shortDate(t));}
+  function hide(){chartScrub=false;vl.setAttribute("opacity",0);dot.setAttribute("opacity",0);lbl.style.opacity=0;reset();}
+  svg.addEventListener("pointermove",show);svg.addEventListener("pointerdown",show);
+  ["pointerleave","pointercancel"].forEach(function(n){svg.addEventListener(n,hide);});
+  svg.addEventListener("pointerup",function(e){if(e.pointerType!=="mouse")hide();});
+
+  var rg=el("div","cc-ranges");
+  RANGES.forEach(function(r){var b=el("button",null,r[0]);b.type="button";b.setAttribute("aria-pressed",chartRange===r[0]?"true":"false");b.onclick=function(){chartRange=r[0];renderChart();};rg.appendChild(b);});
+  card.appendChild(rg);
+  var noPrice=leads.filter(function(l){return l.status==="Won"&&!leadPrice(l);}).length,bits=[];
+  if(!pts.length)bits.push("Mark a lead Won and give it a price to start the line.");
+  else if(ahead>0&&!booked)bits.push(usd.format(ahead)+" more is booked for events through "+shortDate(last.t)+".");
+  if(noPrice)bits.push(noPrice+" won "+(noPrice===1?"lead has":"leads have")+" no price yet.");
+  if(bits.length)card.appendChild(el("div","cc-foot",bits.join(" ")));
+}
+(function(){var t;window.addEventListener("resize",function(){clearTimeout(t);t=setTimeout(function(){if(tab==="leads"){chartScrub=false;renderChart();}},150);});})();
 
 function renderPipeline(){
   var w=$("pipeline");w.hidden=false;w.innerHTML="";
@@ -453,7 +556,7 @@ function card(l){
 
 window.renderLeads=function(){
   if(!loaded)return;
-  renderStats();renderPipeline();$("searchWrap").hidden=false;
+  renderStats();renderChart();renderPipeline();$("searchWrap").hidden=false;
   var q=($("search").value||"").toLowerCase().trim();
   var shown=leads.filter(function(l){
     if(filter!=="All"&&l.status!==filter)return false;
